@@ -1,5 +1,13 @@
-class PdfNoProcesableError(Exception):
-    """El PDF no se puede leer o no tiene el formato de un relacionado de transferencia."""
+class ArchivoNoProcesableError(Exception):
+    """El archivo no se puede leer o no tiene el formato de un relacionado de transferencia."""
+
+
+class PdfNoProcesableError(ArchivoNoProcesableError):
+    """El PDF no se puede leer o no tiene un listado de expedientes."""
+
+
+class OdsNoProcesableError(ArchivoNoProcesableError):
+    """La planilla ODS no se puede leer o no tiene un listado de expedientes."""
 
 
 class OcrNoDisponibleError(Exception):

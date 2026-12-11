@@ -4,15 +4,13 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 
 from app.application.use_cases.extraer_transferencia import ExtraerTransferencia
 from app.config import Settings, get_settings
-from app.domain.errors import OcrNoDisponibleError, PdfNoProcesableError
+from app.domain.errors import ArchivoNoProcesableError, OcrNoDisponibleError
 from app.presentation.dependencies import get_extraer_transferencia, verificar_token
 from app.presentation.schemas.extraccion import TransferenciaResponse
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/extracciones", dependencies=[Depends(verificar_token)])
-
-PDF_MAGIC = b"%PDF-"
 
 
 # Funcion sincronica: FastAPI la corre en un hilo aparte, asi la lectura y el OCR
@@ -26,7 +24,7 @@ def extraer_transferencia(
     if archivo is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Debe enviarse el PDF en el campo "archivo"',
+            detail='Debe enviarse el PDF o la planilla ODS en el campo "archivo"',
         )
 
     contenido = archivo.file.read(settings.max_bytes + 1)
@@ -35,15 +33,10 @@ def extraer_transferencia(
             status_code=413,
             detail=f"El archivo supera los {settings.max_bytes // (1024 * 1024)} MB",
         )
-    if not contenido.startswith(PDF_MAGIC):
-        raise HTTPException(
-            status_code=422,
-            detail="El archivo no es un PDF",
-        )
 
     try:
         resultado = use_case.execute(contenido)
-    except PdfNoProcesableError as error:
+    except ArchivoNoProcesableError as error:
         raise HTTPException(
             status_code=422, detail=str(error)
         ) from error

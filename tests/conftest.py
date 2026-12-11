@@ -1,13 +1,16 @@
-"""PDFs de prueba que imitan un relacionado de transferencia.
+"""Archivos de prueba que imitan un relacionado de transferencia, con datos inventados.
 
-No hay un relacionado real en el repositorio: estos siguen lo descrito en el
-anteproyecto (cabecera con juzgado de origen y fecha de entrega; una fila por
-expediente con IUE o ficha, actores, caratula, numero de archivo, fojas y
-observaciones). Hay que contrastar el parser con relacionados reales.
+No hay relacionados reales en el repositorio: tienen nombres de personas.
+- Los PDF siguen lo descrito en el anteproyecto (cabecera con juzgado de origen y
+  fecha de entrega; una fila por expediente con IUE o ficha, actores, caratula, numero
+  de archivo, fojas y observaciones). Falta contrastarlos con un PDF real.
+- Las planillas ODS copian la estructura de los formularios reales del Poder Judicial.
 """
 
 import io
+import zipfile
 from dataclasses import dataclass
+from xml.sax.saxutils import escape
 
 import pypdfium2 as pdfium
 import pytest
@@ -141,6 +144,51 @@ def escanear(contenido: bytes, dpi: int = 200) -> bytes:
     imagenes[0].save(
         buffer, "PDF", save_all=True, append_images=imagenes[1:], resolution=dpi
     )
+    return buffer.getvalue()
+
+
+MIME_ODS = "application/vnd.oasis.opendocument.spreadsheet"
+
+ENCABEZADO_ODS = [
+    "MATERIA", "TURNO / SEC. JUD.", "Nº ARCHIVO", "Nº IUE / Nº FICHA", "CARATULA",
+    "Apellido ACTOR", "Fjs", "Caja Nº", "Observaciones",
+]
+
+
+def fila_xml(celdas: list[str]) -> str:
+    return "<table:table-row>" + "".join(
+        f"<table:table-cell><text:p>{escape(celda)}</text:p></table:table-cell>"
+        if celda
+        else "<table:table-cell/>"
+        for celda in celdas
+    ) + "</table:table-row>"
+
+
+def generar_ods(
+    *hojas: list[list[str]] | str,
+    mimetype: str = MIME_ODS,
+    prologo: str = "",
+    compresion: int = zipfile.ZIP_DEFLATED,
+) -> bytes:
+    """Planilla ODS con una hoja por argumento: sus filas, o directamente su XML."""
+    contenido = "".join(
+        '<table:table table:name="Hoja">'
+        + (hoja if isinstance(hoja, str) else "".join(fila_xml(fila) for fila in hoja))
+        + "</table:table>"
+        for hoja in hojas
+    )
+    xml = (
+        f'<?xml version="1.0" encoding="UTF-8"?>{prologo}<office:document-content'
+        ' xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
+        ' xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"'
+        ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
+        f"<office:body><office:spreadsheet>{contenido}</office:spreadsheet></office:body>"
+        "</office:document-content>"
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compresion) as archivo:
+        archivo.writestr("mimetype", mimetype, zipfile.ZIP_STORED)
+        archivo.writestr("content.xml", xml)
     return buffer.getvalue()
 
 

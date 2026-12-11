@@ -3,7 +3,14 @@ import time
 import pytest
 
 from app.infrastructure.ocr import ocr_disponible
-from tests.conftest import FilaPrueba, enviar, escanear, generar_relacionado
+from tests.conftest import (
+    ENCABEZADO_ODS,
+    FilaPrueba,
+    enviar,
+    escanear,
+    generar_ods,
+    generar_relacionado,
+)
 
 requiere_ocr = pytest.mark.skipif(not ocr_disponible(), reason="Tesseract no está instalado")
 
@@ -42,11 +49,72 @@ def test_sin_archivo_responde_400(client):
     assert enviar(client, None).status_code == 400
 
 
-def test_archivo_que_no_es_pdf_responde_422(client):
-    response = enviar(client, b"hola, no soy un PDF")
+@pytest.mark.parametrize(
+    "contenido",
+    [
+        b"hola, no soy un PDF",
+        generar_ods([["a"]], mimetype="application/vnd.oasis.opendocument.text"),
+        b"PK\x03\x04 zip sin estructura",
+    ],
+)
+def test_archivo_que_no_es_pdf_ni_ods_responde_422(client, contenido):
+    response = enviar(client, contenido)
 
     assert response.status_code == 422
-    assert response.json() == {"detail": "El archivo no es un PDF"}
+    assert response.json() == {"detail": "El archivo no es un PDF ni una planilla ODS"}
+
+
+def test_extrae_planilla_ods(client):
+    # Se reconoce por su contenido: enviar() la manda con nombre y tipo de PDF
+    response = enviar(
+        client,
+        generar_ods([
+            ["Departamento:", "", "", "PRUEBA"],
+            ["JUZGADO Remitente:", "", "", "Juzgado de Prueba 1 T"],
+            ENCABEZADO_ODS,
+            ["Civil", "1º", "1/2008", "456-6/2007", "PÉREZ C/ GARCÍA", "PÉREZ", "32", "1"],
+            ["Civil", "1º", "2/2008", "76/1989", "LÓPEZ", "LÓPEZ", "4", "1", "Dos piezas"],
+        ]),
+    )
+
+    vacio = {"valor": None, "confianza": None}
+    assert response.status_code == 200
+    assert response.json() == {
+        "metodo": "ods",
+        "juzgado": {"valor": "Juzgado de Prueba 1 T", "confianza": 1.0},
+        "departamento": {"valor": "PRUEBA", "confianza": 1.0},
+        "fecha": vacio,
+        "usuario_receptor": vacio,
+        "observaciones": vacio,
+        "expedientes": [
+            {
+                "iue": {"valor": "456-6/2007", "confianza": 1.0},
+                "ficha": vacio,
+                "nro_archivo": {"valor": "1/2008", "confianza": 1.0},
+                "observaciones": vacio,
+            },
+            {
+                "iue": vacio,
+                "ficha": {"valor": "76/1989", "confianza": 1.0},
+                "nro_archivo": {"valor": "2/2008", "confianza": 1.0},
+                "observaciones": {"valor": "Dos piezas", "confianza": 1.0},
+            },
+        ],
+    }
+
+
+def test_ods_sin_tabla_responde_422(client):
+    response = enviar(client, generar_ods([["Una planilla", "cualquiera"]]))
+
+    assert response.status_code == 422
+    assert "No se encontró el listado de expedientes" in response.json()["detail"]
+
+
+def test_ods_danado_responde_422(client):
+    response = enviar(client, generar_ods([ENCABEZADO_ODS])[:150])
+
+    assert response.status_code == 422
+    assert "dañada o protegida" in response.json()["detail"]
 
 
 def test_pdf_danado_responde_422(client):

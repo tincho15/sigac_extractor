@@ -25,7 +25,9 @@ from datetime import date
 from app.domain.palabra import Palabra
 from app.domain.transferencia import Campo, ExpedienteExtraido, TransferenciaExtraida
 
-IDENTIFICADORES = ("iue", "ficha", "nro_archivo")
+# iue_ficha es una unica columna para los dos datos ("Nº IUE / Nº FICHA"), como en
+# los formularios del Poder Judicial: cada valor se clasifica con clasificar_iue_ficha
+IDENTIFICADORES = ("iue", "ficha", "iue_ficha", "nro_archivo")
 COLUMNAS_USADAS = (*IDENTIFICADORES, "observaciones")
 
 # Un dato que no esta junto a su etiqueta (se encontro por descarte) se informa con
@@ -37,12 +39,17 @@ FACTOR_DATO_INFERIDO = 0.7
 SEPARACION_ENTRE_CELDAS = 1.8
 
 # Lineas que nunca son filas de la tabla (pies de pagina, totales, firmas)
-_INICIOS_NO_FILA = ("total", "cantidad", "firma", "pagina", "hoja", "recibido", "fecha")
+INICIOS_NO_FILA = (
+    "total", "cantidad", "firma", "pagina", "hoja", "recibido", "fecha",
+    "remitente", "por archivo", "aclaracion",
+)
 
 _PATRON_IUE = re.compile(r"\d+\s*-\s*\d+\s*/\s*\d{2,4}")
 _PATRON_NRO_ARCHIVO = re.compile(r"\d+\s*/\s*\d{2,4}")
 # Valores completos de una celda, para reconocer una columna por lo que contiene
 _VALOR_IUE = re.compile(r"\d+\s*-\s*\d+\s*/\s*\d{2,4}")
+# Un IUE empieza con el numero de sede y un guion; una ficha no ("76/1989", "S-23/1992")
+_INICIO_IUE = re.compile(r"\d+\s*-")
 _VALOR_NRO_ARCHIVO = re.compile(r"\d+\s*/\s*\d{2,4}(?:\s*[A-Za-z]{1,4})?")
 # Tesseract da poca confianza a los numeros con guiones y barras aunque los lea
 # bien (mediana 47% en IUE correctos). Si el valor tiene exactamente el formato
@@ -70,11 +77,12 @@ _MESES["septiembre"] = 9
 
 # Etiquetas de la cabecera, de la mas especifica a la mas general. Se comparan con
 # el texto normalizado (sin tildes ni signos, en minusculas)
-_ETIQUETAS = {
+ETIQUETAS = {
     "juzgado": (
         "juzgado de origen", "sede de origen", "juzgado remitente", "sede remitente",
         "oficina remitente", "juzgado", "sede", "oficina",
     ),
+    "departamento": ("departamento",),
     "fecha_entrega": (
         "fecha de entrega", "fecha de recepcion", "fecha de transferencia", "fecha de envio",
     ),
@@ -206,7 +214,7 @@ def agrupar_celdas(palabras: list[Palabra]) -> list[list[Palabra]]:
 
 @dataclass(frozen=True)
 class Columna:
-    tipo: str  # "iue" | "ficha" | "nro_archivo" | "observaciones" | "otra"
+    tipo: str  # uno de IDENTIFICADORES | "observaciones" | "otra"
     x0: float
     x1: float
 
@@ -239,17 +247,30 @@ def _parece(palabra: str, clave: str) -> bool:
     return len(clave) >= 6 and _distancia(palabra, clave) <= 1
 
 
-def _tipo_de_encabezado(texto: str) -> str:
+def tipo_de_encabezado(texto: str) -> str:
     palabras = normalizar(texto).split()
-    if any(_parece(p, "iue") for p in palabras):
+    nombra_iue = any(_parece(p, "iue") for p in palabras)
+    nombra_ficha = any(_parece(p, "ficha") for p in palabras)
+    if nombra_iue and nombra_ficha:
+        return "iue_ficha"
+    if nombra_iue:
         return "iue"
-    if any(_parece(p, "ficha") for p in palabras):
+    if nombra_ficha:
         return "ficha"
     if any(_parece(p, "archivo") for p in palabras):
         return "nro_archivo"
     if any(_parece(p, "observaciones") or _parece(p, "obs") for p in palabras):
         return "observaciones"
     return "otra"
+
+
+def clasificar_iue_ficha(texto: str) -> str:
+    """"iue" o "ficha", para un valor de la columna que comparten los dos datos.
+
+    Un IUE mal escrito ("456-4252008") sigue siendo un IUE: se informa como tal para
+    que el usuario lo corrija, en vez de pasar inadvertido como ficha.
+    """
+    return "iue" if _INICIO_IUE.match(texto.strip(_BORDES_SUELTOS)) else "ficha"
 
 
 def detectar_columnas(linea: Linea, siguientes: list[Linea] = ()) -> list[Columna] | None:
@@ -264,7 +285,7 @@ def detectar_columnas(linea: Linea, siguientes: list[Linea] = ()) -> list[Column
         return None
 
     columnas = [
-        Columna(_tipo_de_encabezado(_texto(celda)), celda[0].x0, celda[-1].x1)
+        Columna(tipo_de_encabezado(_texto(celda)), celda[0].x0, celda[-1].x1)
         for celda in agrupar_celdas(linea.palabras)
     ]
     tipos = [columna.tipo for columna in columnas if columna.tipo != "otra"]
@@ -290,6 +311,8 @@ def _reconocer_por_contenido(columnas: list[Columna], siguientes: list[Linea]) -
     resultado = list(columnas)
     for tipo, patron in (("iue", _VALOR_IUE), ("nro_archivo", _VALOR_NRO_ARCHIVO)):
         if any(columna.tipo == tipo for columna in resultado):
+            continue
+        if tipo == "iue" and any(columna.tipo == "iue_ficha" for columna in resultado):
             continue
         for indice, columna in enumerate(resultado):
             if columna.tipo != "otra":
@@ -323,8 +346,12 @@ def _celdas_por_columna(linea: Linea, columnas: list[Columna]) -> dict[str, list
     """Palabras de la linea en cada columna usada (IUE, ficha, archivo, observaciones)."""
     celdas: dict[str, list[Palabra]] = {}
     for columna, palabras in zip(columnas, _palabras_por_columna(linea, columnas)):
-        if columna.tipo != "otra" and palabras:
-            celdas[columna.tipo] = palabras
+        if columna.tipo == "otra" or not palabras:
+            continue
+        tipo = columna.tipo
+        if tipo == "iue_ficha":
+            tipo = clasificar_iue_ficha(_texto(palabras))
+        celdas[tipo] = palabras
     return celdas
 
 
@@ -337,7 +364,7 @@ def _es_identificador(tipo: str, texto: str) -> bool:
 
 
 def _empieza_como_no_fila(linea: Linea) -> bool:
-    return normalizar(linea.texto).startswith(_INICIOS_NO_FILA)
+    return normalizar(linea.texto).startswith(INICIOS_NO_FILA)
 
 
 @dataclass
@@ -381,7 +408,7 @@ def _buscar_etiquetas(lineas: list[Linea]) -> dict[str, Campo]:
     for linea in lineas:
         celdas = agrupar_celdas(linea.palabras)
         for indice, celda in enumerate(celdas):
-            for clave, etiquetas in _ETIQUETAS.items():
+            for clave, etiquetas in ETIQUETAS.items():
                 if clave in encontrados:
                     continue
                 valor = _valor_de_etiqueta(celda, etiquetas)
@@ -521,4 +548,5 @@ def parsear_relacionado(paginas: list[list[Palabra]], metodo: str) -> Transferen
         usuario_receptor=cabecera.get("usuario_receptor", Campo.vacio()),
         observaciones=cabecera.get("observaciones", Campo.vacio()),
         expedientes=[fila.expediente() for fila in filas],
+        departamento=cabecera.get("departamento", Campo.vacio()),
     )

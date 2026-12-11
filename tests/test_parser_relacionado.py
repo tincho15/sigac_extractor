@@ -2,6 +2,7 @@ import pytest
 
 from app.application.parsers.relacionado import (
     agrupar_lineas,
+    clasificar_iue_ficha,
     detectar_columnas,
     fecha_iso,
     normalizar,
@@ -201,6 +202,46 @@ def test_reconoce_la_columna_iue_por_su_contenido_si_el_encabezado_es_ilegible()
     resultado = parsear_relacionado([encabezado + filas], "ocr")
 
     assert [e.iue.valor for e in resultado.expedientes] == [f"3-{n}/2020" for n in range(1, 7)]
+
+
+@pytest.mark.parametrize(
+    ("valor", "tipo"),
+    [
+        ("456-6/2007", "iue"),
+        ("456 - 6/2007", "iue"),
+        # IUE mal escritos: el usuario los tiene que corregir
+        ("456-4252008", "iue"),
+        ("155-10107/00", "iue"),
+        ("76/1989", "ficha"),
+        ("S-23/1992", "ficha"),
+        ("S 61/1989", "ficha"),
+        ("12BIS/1989", "ficha"),
+    ],
+)
+def test_clasifica_los_valores_de_la_columna_iue_ficha(valor, tipo):
+    assert clasificar_iue_ficha(valor) == tipo
+
+
+def test_separa_iue_de_ficha_si_comparten_columna():
+    encabezado = palabras(
+        ("Nº", 10), ("ARCHIVO", 25),
+        ("Nº", 150), ("IUE", 165), ("/", 185), ("Nº", 195), ("FICHA", 210),
+        ("Observaciones", 350),
+        top=100,
+    )
+    filas = (
+        palabras(("1/2008", 10), ("456-6/2007", 160), ("Dos", 350), ("piezas", 370), top=115)
+        + palabras(("2/2008", 10), ("S-23/1992", 160), top=130)
+        + palabras(("3/2008", 10), top=145)
+    )
+
+    resultado = parsear_relacionado([encabezado + filas], "texto")
+
+    assert [(e.iue.valor, e.ficha.valor, e.nro_archivo.valor) for e in resultado.expedientes] == [
+        ("456-6/2007", None, "1/2008"),
+        (None, "S-23/1992", "2/2008"),
+        (None, None, "3/2008"),
+    ]
 
 
 def test_un_titulo_seguido_de_texto_no_es_encabezado():

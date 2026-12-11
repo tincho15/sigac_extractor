@@ -33,6 +33,7 @@ class TransferenciaResponse(BaseModel):
 
     metodo: str
     juzgado: CampoResponse
+    departamento: CampoResponse
     fecha: CampoResponse
     usuario_receptor: CampoResponse
     observaciones: CampoResponse
@@ -43,6 +44,7 @@ class TransferenciaResponse(BaseModel):
         return cls(
             metodo=transferencia.metodo,
             juzgado=CampoResponse.desde(transferencia.juzgado),
+            departamento=CampoResponse.desde(transferencia.departamento),
             fecha=CampoResponse.desde(transferencia.fecha),
             usuario_receptor=CampoResponse.desde(transferencia.usuario_receptor),
             observaciones=CampoResponse.desde(transferencia.observaciones),

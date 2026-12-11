@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class Campo:
-    """Un dato leido del PDF y la confianza de esa lectura (entre 0 y 1)."""
+    """Un dato leido del archivo y la confianza de esa lectura (entre 0 y 1)."""
 
     valor: str | None = None
     confianza: float | None = None
@@ -28,10 +28,13 @@ class TransferenciaExtraida:
     Normalizar los datos y validarlos contra la base es tarea del backend.
     """
 
-    # "texto" si todo salio de la capa de texto del PDF, "ocr" si alguna pagina se escaneo
+    # "texto" si todo salio de la capa de texto del PDF, "ocr" si alguna pagina se
+    # escaneo, "ods" si se leyo de una planilla
     metodo: str
     juzgado: Campo
     fecha: Campo
     usuario_receptor: Campo
     observaciones: Campo
     expedientes: list[ExpedienteExtraido]
+    # Ayuda a identificar el juzgado cuando su nombre no dice la ciudad ("1er TURNO")
+    departamento: Campo = field(default_factory=Campo.vacio)

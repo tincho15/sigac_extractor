@@ -58,12 +58,17 @@ responden `503`.
 ```text
 POST /extracciones/transferencia
 Header: X-Internal-Token: <EXTRACTOR_TOKEN>
-Body: multipart/form-data, campo "archivo" con el PDF
+Body: multipart/form-data, campo "archivo" con el PDF o la planilla ODS
 ```
 
-Lee la cabecera (juzgado de origen, fecha de entrega, quién lo recibió, observaciones)
-y la tabla de expedientes (IUE, ficha, número de archivo y observaciones). Usa la capa
-de texto del PDF y aplica OCR solo a las páginas escaneadas.
+Lee la cabecera (juzgado de origen, departamento, fecha de entrega, quién lo recibió, observaciones)
+y la tabla de expedientes (IUE, ficha, número de archivo y observaciones).
+
+El formato se reconoce por el contenido del archivo, no por su nombre:
+
+- **ODS** (recomendado si el juzgado puede enviarlo): se leen las celdas de la planilla,
+  sin OCR ni errores de lectura.
+- **PDF**: se usa la capa de texto y se aplica OCR solo a las páginas escaneadas.
 
 Respuesta (`200 OK`), con el formato que espera el backend:
 
@@ -71,6 +76,7 @@ Respuesta (`200 OK`), con el formato que espera el backend:
 {
   "metodo": "texto",
   "juzgado": { "valor": "Trib.Apel. Civil 1 T", "confianza": 1.0 },
+  "departamento": { "valor": null, "confianza": null },
   "fecha": { "valor": "2026-11-30", "confianza": 1.0 },
   "usuario_receptor": { "valor": "Ana Pérez", "confianza": 1.0 },
   "observaciones": { "valor": null, "confianza": null },
@@ -85,8 +91,9 @@ Respuesta (`200 OK`), con el formato que espera el backend:
 }
 ```
 
-- `metodo` es `ocr` si alguna página se leyó con OCR.
-- `confianza` va de 0 a 1. La capa de texto es exacta (1.0); con OCR es el promedio de
+- `metodo` es `ods` para una planilla; para un PDF, `ocr` si alguna página se leyó con
+  OCR y `texto` si no.
+- `confianza` va de 0 a 1. La planilla y la capa de texto son exactas (1.0); con OCR es el promedio de
   la confianza de Tesseract en cada palabra. El juzgado tomado del título del documento
   (sin la etiqueta "Juzgado:") se informa con el 70% de su confianza, para que se revise.
 - Los datos se devuelven tal como se leyeron (la fecha, convertida a `YYYY-MM-DD` si se
@@ -99,7 +106,7 @@ Errores:
 | Sin el campo `archivo` | 400 |
 | Token ausente o incorrecto | 401 |
 | Supera `EXTRACTOR_MAX_MB` | 413 |
-| No es un PDF, está dañado o protegido, supera `EXTRACTOR_MAX_PAGINAS` o no tiene un listado de expedientes reconocible | 422, con `{"detail": "motivo"}` |
+| No es un PDF ni un ODS, está dañado o protegido, supera `EXTRACTOR_MAX_PAGINAS` (PDF) o 20.000 filas (ODS), o no tiene un listado de expedientes reconocible | 422, con `{"detail": "motivo"}` |
 | `EXTRACTOR_TOKEN` sin configurar, o hace falta OCR y Tesseract no está | 503 |
 
 ### Cómo se reconoce el relacionado
@@ -110,13 +117,21 @@ No depende de un modelo fijo de documento:
   Observaciones; las demás, como Carátula o Fojas, se ignoran), y cada dato se asigna a
   la columna según su posición. Si un encabezado no se puede leer, la columna IUE o la
   de número de archivo se reconoce por su contenido.
+- Si IUE y ficha comparten columna ("Nº IUE / Nº FICHA", como en los formularios del
+  Poder Judicial), lo que empieza con un número y un guion es un IUE, aunque esté mal
+  escrito (`456-4252008`); el resto es una ficha (`76/1989`, `S-23/1992`).
+- En una planilla, las filas sin IUE, ficha ni número de archivo que están entre los
+  expedientes ("ARCHIVO Nº 22/1997 AL 25/1997 NO ESTAN") se agregan a las observaciones
+  generales, con su número de fila.
 - Si el encabezado se repite en cada página se vuelve a tomar; si no, se usan las
   columnas de la página anterior.
 - La cabecera se lee por etiquetas con dos puntos (`Juzgado de origen:`,
   `Fecha de entrega:`, `Recibido por:`...), antes o después de la tabla.
 
-Los tests usan relacionados generados según lo descrito en el anteproyecto: hay que
-validarlo con relacionados reales.
+Los tests usan archivos generados con datos inventados. Las planillas ODS copian la
+estructura de formularios reales; los PDF siguen lo descrito en el anteproyecto y falta
+validarlos con un PDF real. No agregar relacionados reales al repositorio: tienen nombres
+de personas.
 
 ## Health check
 

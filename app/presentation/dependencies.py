@@ -6,7 +6,7 @@ from fastapi import Depends, Header, HTTPException, status
 from app.application.use_cases.extraer_transferencia import ExtraerTransferencia
 from app.application.use_cases.health_check import HealthCheck
 from app.config import Settings, get_settings
-from app.infrastructure import lector_pdf, ocr
+from app.infrastructure import lector_ods, lector_pdf, ocr
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +24,8 @@ def get_extraer_transferencia(
         ocr=lambda contenido, paginas: ocr.ocr_paginas(
             contenido, paginas, dpi=settings.ocr_dpi, idioma=settings.ocr_idioma
         ),
+        es_ods=lector_ods.es_ods,
+        leer_hojas=lector_ods.leer_hojas,
         max_paginas=settings.max_paginas,
     )
 
