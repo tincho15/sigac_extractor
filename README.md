@@ -47,7 +47,7 @@ La API estará disponible en <http://localhost:8000> y su documentación en <htt
 ## Configuración
 
 Las variables de entorno están documentadas en `.env.example`. La única obligatoria es
-`EXTRACTOR_TOKEN`: el secreto que comparte con el backend (`PDF_EXTRACTOR_TOKEN` en
+`EXTRACTOR_TOKEN`: el secreto que comparte con el backend (mismo nombre y valor en
 `sigac_gateway`). Sin ella, el extractor rechaza las extracciones.
 
 Para leer PDFs escaneados hace falta [Tesseract](https://github.com/tesseract-ocr/tesseract)

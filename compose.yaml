@@ -5,7 +5,7 @@ services:
     ports:
       - "8000:8000"
     environment:
-      # Mismo valor que PDF_EXTRACTOR_TOKEN en el backend (sigac_gateway)
+      # Mismo valor que EXTRACTOR_TOKEN en el backend (sigac_gateway)
       EXTRACTOR_TOKEN: ${EXTRACTOR_TOKEN:-}
       EXTRACTOR_MAX_MB: ${EXTRACTOR_MAX_MB:-15}
       EXTRACTOR_MAX_PAGINAS: ${EXTRACTOR_MAX_PAGINAS:-100}
