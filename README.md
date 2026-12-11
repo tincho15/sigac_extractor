@@ -26,8 +26,11 @@ Instala las dependencias de desarrollo y ejecuta la aplicación:
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload --env-file .env
 ```
+
+`--env-file .env` es necesario: sin esa opción no se lee el archivo `.env` (ver
+[Configuración](#configuración)) y el extractor rechaza las extracciones con `503`.
 
 La API estará disponible en <http://127.0.0.1:8000>. La documentación interactiva se encuentra en <http://127.0.0.1:8000/docs>.
 
