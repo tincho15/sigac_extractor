@@ -26,8 +26,11 @@ Instala las dependencias de desarrollo y ejecuta la aplicación:
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload --env-file .env
 ```
+
+`--env-file .env` es necesario: sin esa opción no se lee el archivo `.env` (ver
+[Configuración](#configuración)) y el extractor rechaza las extracciones con `503`.
 
 La API estará disponible en <http://127.0.0.1:8000>. La documentación interactiva se encuentra en <http://127.0.0.1:8000/docs>.
 
@@ -40,6 +43,98 @@ docker compose up --build
 ```
 
 La API estará disponible en <http://localhost:8000> y su documentación en <http://localhost:8000/docs>. Para detenerla, pulsa `Ctrl+C`; también puedes ejecutar `docker compose down` en otra terminal.
+
+## Configuración
+
+Las variables de entorno están documentadas en `.env.example`. La única obligatoria es
+`EXTRACTOR_TOKEN`: el secreto que comparte con el backend (mismo nombre y valor en
+`sigac_gateway`). Sin ella, el extractor rechaza las extracciones.
+
+Para leer PDFs escaneados hace falta [Tesseract](https://github.com/tesseract-ocr/tesseract)
+con el idioma español. La imagen de Docker ya lo incluye; para ejecutar localmente hay que
+instalarlo aparte (en Windows, con el instalador de UB Mannheim, marcando el idioma
+"Spanish"). Sin Tesseract, los PDF digitales se procesan igual y los escaneados
+responden `503`.
+
+## Extracción de un relacionado de transferencia
+
+```text
+POST /extracciones/transferencia
+Header: X-Internal-Token: <EXTRACTOR_TOKEN>
+Body: multipart/form-data, campo "archivo" con el PDF o la planilla ODS
+```
+
+Lee la cabecera (juzgado de origen, departamento, fecha de entrega, quién lo recibió, observaciones)
+y la tabla de expedientes (IUE, ficha, número de archivo y observaciones).
+
+El formato se reconoce por el contenido del archivo, no por su nombre:
+
+- **ODS** (recomendado si el juzgado puede enviarlo): se leen las celdas de la planilla,
+  sin OCR ni errores de lectura.
+- **PDF**: se usa la capa de texto y se aplica OCR solo a las páginas escaneadas.
+
+Respuesta (`200 OK`), con el formato que espera el backend:
+
+```json
+{
+  "metodo": "texto",
+  "juzgado": { "valor": "Trib.Apel. Civil 1 T", "confianza": 1.0 },
+  "departamento": { "valor": null, "confianza": null },
+  "fecha": { "valor": "2026-11-30", "confianza": 1.0 },
+  "usuario_receptor": { "valor": "Ana Pérez", "confianza": 1.0 },
+  "observaciones": { "valor": null, "confianza": null },
+  "expedientes": [
+    {
+      "iue": { "valor": "2-12345/2024", "confianza": 1.0 },
+      "ficha": { "valor": null, "confianza": null },
+      "nro_archivo": { "valor": "1/2024", "confianza": 1.0 },
+      "observaciones": { "valor": null, "confianza": null }
+    }
+  ]
+}
+```
+
+- `metodo` es `ods` para una planilla; para un PDF, `ocr` si alguna página se leyó con
+  OCR y `texto` si no.
+- `confianza` va de 0 a 1. La planilla y la capa de texto son exactas (1.0); con OCR es el promedio de
+  la confianza de Tesseract en cada palabra. El juzgado tomado del título del documento
+  (sin la etiqueta "Juzgado:") se informa con el 70% de su confianza, para que se revise.
+- Los datos se devuelven tal como se leyeron (la fecha, convertida a `YYYY-MM-DD` si se
+  entiende). Normalizarlos y validarlos contra la base es tarea del backend.
+
+Errores:
+
+| Caso | HTTP |
+|---|---|
+| Sin el campo `archivo` | 400 |
+| Token ausente o incorrecto | 401 |
+| Supera `EXTRACTOR_MAX_MB` | 413 |
+| No es un PDF ni un ODS, está dañado o protegido, supera `EXTRACTOR_MAX_PAGINAS` (PDF) o 20.000 filas (ODS), o no tiene un listado de expedientes reconocible | 422, con `{"detail": "motivo"}` |
+| `EXTRACTOR_TOKEN` sin configurar, o hace falta OCR y Tesseract no está | 503 |
+
+### Cómo se reconoce el relacionado
+
+No depende de un modelo fijo de documento:
+
+- La tabla se reconoce por su fila de encabezados (columnas IUE, Ficha, Nº de archivo,
+  Observaciones; las demás, como Carátula o Fojas, se ignoran), y cada dato se asigna a
+  la columna según su posición. Si un encabezado no se puede leer, la columna IUE o la
+  de número de archivo se reconoce por su contenido.
+- Si IUE y ficha comparten columna ("Nº IUE / Nº FICHA", como en los formularios del
+  Poder Judicial), lo que empieza con un número y un guion es un IUE, aunque esté mal
+  escrito (`456-4252008`); el resto es una ficha (`76/1989`, `S-23/1992`).
+- En una planilla, las filas sin IUE, ficha ni número de archivo que están entre los
+  expedientes ("ARCHIVO Nº 22/1997 AL 25/1997 NO ESTAN") se agregan a las observaciones
+  generales, con su número de fila.
+- Si el encabezado se repite en cada página se vuelve a tomar; si no, se usan las
+  columnas de la página anterior.
+- La cabecera se lee por etiquetas con dos puntos (`Juzgado de origen:`,
+  `Fecha de entrega:`, `Recibido por:`...), antes o después de la tabla.
+
+Los tests usan archivos generados con datos inventados. Las planillas ODS copian la
+estructura de formularios reales; los PDF siguen lo descrito en el anteproyecto y falta
+validarlos con un PDF real. No agregar relacionados reales al repositorio: tienen nombres
+de personas.
 
 ## Health check
 
