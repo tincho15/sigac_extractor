@@ -17,15 +17,18 @@ def contar_paginas(contenido: bytes) -> int:
     return _con_pdf(contenido, lambda pdf: len(pdf.pages))
 
 
-def leer_palabras(contenido: bytes) -> list[list[Palabra]]:
-    """Palabras de la capa de texto de cada pagina (vacia si la pagina es una imagen)."""
+def leer_palabras(contenido: bytes, separacion: float = 3) -> list[list[Palabra]]:
+    """Palabras de la capa de texto de cada pagina (vacia si la pagina es una imagen).
+
+    separacion: espacio (en puntos) a partir del cual dos letras son de palabras distintas.
+    """
     return _con_pdf(
         contenido,
-        lambda pdf: [_palabras_de(pagina, numero) for numero, pagina in enumerate(pdf.pages, 1)],
+        lambda pdf: [_palabras_de(pagina, numero, separacion) for numero, pagina in enumerate(pdf.pages, 1)],
     )
 
 
-def _palabras_de(pagina, numero: int) -> list[Palabra]:
+def _palabras_de(pagina, numero: int, separacion: float) -> list[Palabra]:
     return [
         Palabra(
             texto=palabra["text"],
@@ -36,7 +39,9 @@ def _palabras_de(pagina, numero: int) -> list[Palabra]:
             confianza=1.0,
             pagina=numero,
         )
-        for palabra in pagina.extract_words(keep_blank_chars=False, use_text_flow=False)
+        for palabra in pagina.extract_words(
+            x_tolerance=separacion, keep_blank_chars=False, use_text_flow=False
+        )
         if palabra["text"].strip()
     ]
 

@@ -30,11 +30,11 @@ MAX_FILAS = 20_000
 # Las planillas suelen declarar cientos de columnas vacias a la derecha
 MAX_COLUMNAS = 50
 
-_OFFICE = "{urn:oasis:names:tc:opendocument:xmlns:office:1.0}"
-_TABLE = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
-_TEXT = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
+OFFICE = "{urn:oasis:names:tc:opendocument:xmlns:office:1.0}"
+TABLE = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
+TEXT = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
 
-_ERRORES_DE_ZIP = (
+ERRORES_DE_ZIP = (
     zipfile.BadZipFile,
     zlib.error,
     EOFError,
@@ -55,16 +55,16 @@ def es_ods(contenido: bytes) -> bool:
     if b"mimetype" + MIME_ODS in contenido[:200]:
         return True
     try:
-        return _leer_entrada(contenido, "mimetype", 200).strip() == MIME_ODS
-    except _ERRORES_DE_ZIP:
+        return leer_entrada(contenido, "mimetype", 200).strip() == MIME_ODS
+    except ERRORES_DE_ZIP:
         return False
 
 
 def leer_hojas(contenido: bytes) -> list[list[FilaPlanilla]]:
     """Filas con datos de cada hoja de la planilla."""
     try:
-        xml = _leer_entrada(contenido, "content.xml", MAX_BYTES_CONTENIDO + 1)
-    except _ERRORES_DE_ZIP as error:
+        xml = leer_entrada(contenido, "content.xml", MAX_BYTES_CONTENIDO + 1)
+    except ERRORES_DE_ZIP as error:
         logger.info("ODS no legible: %s", type(error).__name__)
         raise OdsNoProcesableError(
             "La planilla ODS está dañada o protegida con contraseña"
@@ -81,10 +81,10 @@ def leer_hojas(contenido: bytes) -> list[list[FilaPlanilla]]:
             "La planilla ODS está dañada o protegida con contraseña"
         ) from error
 
-    return [_filas(hoja) for hoja in raiz.iter(f"{_TABLE}table")]
+    return [_filas(hoja) for hoja in raiz.iter(f"{TABLE}table")]
 
 
-def _leer_entrada(contenido: bytes, nombre: str, maximo: int) -> bytes:
+def leer_entrada(contenido: bytes, nombre: str, maximo: int) -> bytes:
     # Se corta al leer: el tamano que declara el ZIP puede ser falso
     with zipfile.ZipFile(io.BytesIO(contenido)) as archivo, archivo.open(nombre) as entrada:
         return entrada.read(maximo)
@@ -92,7 +92,7 @@ def _leer_entrada(contenido: bytes, nombre: str, maximo: int) -> bytes:
 
 def _repeticiones(elemento: Element, atributo: str) -> int:
     try:
-        return max(1, int(elemento.get(f"{_TABLE}{atributo}", "1")))
+        return max(1, int(elemento.get(f"{TABLE}{atributo}", "1")))
     except ValueError:
         return 1
 
@@ -100,9 +100,9 @@ def _repeticiones(elemento: Element, atributo: str) -> int:
 def _filas(hoja: Element) -> list[FilaPlanilla]:
     filas: list[FilaPlanilla] = []
     numero = 1
-    for elemento in hoja.iter(f"{_TABLE}table-row"):
+    for elemento in hoja.iter(f"{TABLE}table-row"):
         repeticiones = _repeticiones(elemento, "number-rows-repeated")
-        celdas = _celdas(elemento)
+        celdas = leer_celdas(elemento)
         # Las filas vacias solo cuentan para la numeracion (suelen ser un millon)
         if any(celdas):
             if len(filas) + repeticiones > MAX_FILAS:
@@ -114,12 +114,12 @@ def _filas(hoja: Element) -> list[FilaPlanilla]:
     return filas
 
 
-def _celdas(fila: Element) -> list[str]:
+def leer_celdas(fila: Element) -> list[str]:
     celdas: list[str] = []
     for elemento in fila:
-        if elemento.tag == f"{_TABLE}table-cell":
+        if elemento.tag == f"{TABLE}table-cell":
             texto = _texto_de_celda(elemento)
-        elif elemento.tag == f"{_TABLE}covered-table-cell":
+        elif elemento.tag == f"{TABLE}covered-table-cell":
             texto = ""  # tapada por una celda combinada: ocupa su columna, pero no se ve
         else:
             continue
@@ -132,16 +132,19 @@ def _celdas(fila: Element) -> list[str]:
 
 def _texto_de_celda(celda: Element) -> str:
     # Solo los parrafos de la celda: los de un comentario estan dentro de <annotation>
-    parrafos = ["".join(_fragmentos(p)) for p in celda if p.tag == f"{_TEXT}p"]
+    parrafos = ["".join(fragmentos(p)) for p in celda if p.tag == f"{TEXT}p"]
     return " ".join(" ".join(parrafos).split())
 
 
-def _fragmentos(elemento: Element):
-    if elemento.tag == f"{_OFFICE}annotation":
+def fragmentos(elemento: Element, salto: str = " "):
+    """Textos del elemento, sin los comentarios. salto reemplaza cada salto de linea."""
+    if elemento.tag == f"{OFFICE}annotation":
         return
-    if elemento.tag in (f"{_TEXT}s", f"{_TEXT}tab", f"{_TEXT}line-break"):
+    if elemento.tag in (f"{TEXT}s", f"{TEXT}tab"):
         yield " "
+    elif elemento.tag == f"{TEXT}line-break":
+        yield salto
     yield elemento.text or ""
     for hijo in elemento:
-        yield from _fragmentos(hijo)
+        yield from fragmentos(hijo, salto)
         yield hijo.tail or ""

@@ -64,6 +64,19 @@ def ocr_paginas(
         return dict(resultados)
 
 
+def renderizar_paginas(contenido: bytes, *, dpi: int):
+    """Cada pagina del PDF como imagen, de a una para no tenerlas todas en memoria."""
+    try:
+        documento = pdfium.PdfDocument(contenido)
+    except Exception as error:
+        raise PdfNoProcesableError("No se pudo leer el PDF para aplicarle OCR") from error
+    try:
+        for pagina in documento:
+            yield pagina.render(scale=dpi / 72, grayscale=True).to_pil()
+    finally:
+        documento.close()
+
+
 def _ocr_imagen(imagen, numero: int, idioma: str) -> list[Palabra]:
     try:
         datos = pytesseract.image_to_data(
