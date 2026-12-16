@@ -47,10 +47,10 @@ INICIOS_NO_FILA = (
 _PATRON_IUE = re.compile(r"\d+\s*-\s*\d+\s*/\s*\d{2,4}")
 _PATRON_NRO_ARCHIVO = re.compile(r"\d+\s*/\s*\d{2,4}")
 # Valores completos de una celda, para reconocer una columna por lo que contiene
-_VALOR_IUE = re.compile(r"\d+\s*-\s*\d+\s*/\s*\d{2,4}")
+VALOR_IUE = re.compile(r"\d+\s*-\s*\d+\s*/\s*\d{2,4}")
 # Un IUE empieza con el numero de sede y un guion; una ficha no ("76/1989", "S-23/1992")
 _INICIO_IUE = re.compile(r"\d+\s*-")
-_VALOR_NRO_ARCHIVO = re.compile(r"\d+\s*/\s*\d{2,4}(?:\s*[A-Za-z]{1,4})?")
+VALOR_NRO_ARCHIVO = re.compile(r"\d+\s*/\s*\d{2,4}(?:\s*[A-Za-z]{1,4})?")
 # Tesseract da poca confianza a los numeros con guiones y barras aunque los lea
 # bien (mediana 47% en IUE correctos). Si el valor tiene exactamente el formato
 # esperado, su confianza no baja de este piso, que supera el umbral de revision
@@ -60,7 +60,7 @@ CONFIANZA_FORMATO_VALIDO = 0.85
 # Filas que se miran, debajo del encabezado, para reconocer columnas por su contenido
 MUESTRA_DE_FILAS = 10
 # Signos que el OCR suele agregar en los bordes de un dato ("—3-227/2020")
-_BORDES_SUELTOS = " \t—–-_.,;:|'\"`~*·"
+BORDES_SUELTOS = " \t—–-_.,;:|'\"`~*·"
 _PATRON_FECHA_NUMERICA = re.compile(r"(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{2,4})")
 _PATRON_FECHA_TEXTO = re.compile(r"(\d{1,2})\s+de\s+([a-z]+)\s+(?:de(?:l)?\s+)?(\d{4})")
 _MESES = {
@@ -132,7 +132,7 @@ def _campo(
 ) -> Campo:
     texto = _texto(palabras)
     if limpiar:
-        texto = texto.strip(_BORDES_SUELTOS)
+        texto = texto.strip(BORDES_SUELTOS)
     if not texto:
         return Campo.vacio()
     confianza = _confianza(palabras)
@@ -234,7 +234,7 @@ def _distancia(a: str, b: str) -> int:
     return anterior[-1]
 
 
-def _parece(palabra: str, clave: str) -> bool:
+def parece(palabra: str, clave: str) -> bool:
     """La palabra es la clave, salvo errores tipicos del OCR.
 
     Ademas de las confusiones de caracteres (lUE -> IUE), en palabras largas se
@@ -249,17 +249,17 @@ def _parece(palabra: str, clave: str) -> bool:
 
 def tipo_de_encabezado(texto: str) -> str:
     palabras = normalizar(texto).split()
-    nombra_iue = any(_parece(p, "iue") for p in palabras)
-    nombra_ficha = any(_parece(p, "ficha") for p in palabras)
+    nombra_iue = any(parece(p, "iue") for p in palabras)
+    nombra_ficha = any(parece(p, "ficha") for p in palabras)
     if nombra_iue and nombra_ficha:
         return "iue_ficha"
     if nombra_iue:
         return "iue"
     if nombra_ficha:
         return "ficha"
-    if any(_parece(p, "archivo") for p in palabras):
+    if any(parece(p, "archivo") for p in palabras):
         return "nro_archivo"
-    if any(_parece(p, "observaciones") or _parece(p, "obs") for p in palabras):
+    if any(parece(p, "observaciones") or parece(p, "obs") for p in palabras):
         return "observaciones"
     return "otra"
 
@@ -270,7 +270,7 @@ def clasificar_iue_ficha(texto: str) -> str:
     Un IUE mal escrito ("456-4252008") sigue siendo un IUE: se informa como tal para
     que el usuario lo corrija, en vez de pasar inadvertido como ficha.
     """
-    return "iue" if _INICIO_IUE.match(texto.strip(_BORDES_SUELTOS)) else "ficha"
+    return "iue" if _INICIO_IUE.match(texto.strip(BORDES_SUELTOS)) else "ficha"
 
 
 def detectar_columnas(linea: Linea, siguientes: list[Linea] = ()) -> list[Columna] | None:
@@ -309,7 +309,7 @@ def _reconocer_por_contenido(columnas: list[Columna], siguientes: list[Linea]) -
     """Da tipo a las columnas sin encabezado reconocido cuyos valores son IUE o
     numeros de archivo en la mayoria de las filas de debajo."""
     resultado = list(columnas)
-    for tipo, patron in (("iue", _VALOR_IUE), ("nro_archivo", _VALOR_NRO_ARCHIVO)):
+    for tipo, patron in (("iue", VALOR_IUE), ("nro_archivo", VALOR_NRO_ARCHIVO)):
         if any(columna.tipo == tipo for columna in resultado):
             continue
         if tipo == "iue" and any(columna.tipo == "iue_ficha" for columna in resultado):
@@ -320,7 +320,7 @@ def _reconocer_por_contenido(columnas: list[Columna], siguientes: list[Linea]) -
             valores = [
                 texto
                 for linea in siguientes[:MUESTRA_DE_FILAS]
-                if (texto := _texto(_palabras_por_columna(linea, resultado)[indice]).strip(_BORDES_SUELTOS))
+                if (texto := _texto(_palabras_por_columna(linea, resultado)[indice]).strip(BORDES_SUELTOS))
             ]
             coinciden = sum(1 for valor in valores if patron.fullmatch(valor))
             if len(valores) >= 3 and coinciden >= len(valores) * 0.6:
@@ -375,10 +375,10 @@ class _Fila:
 
     def expediente(self) -> ExpedienteExtraido:
         return ExpedienteExtraido(
-            iue=_campo(self.celdas.get("iue", []), limpiar=True, formato=_VALOR_IUE),
+            iue=_campo(self.celdas.get("iue", []), limpiar=True, formato=VALOR_IUE),
             ficha=_campo(self.celdas.get("ficha", []), limpiar=True),
             nro_archivo=_campo(
-                self.celdas.get("nro_archivo", []), limpiar=True, formato=_VALOR_NRO_ARCHIVO
+                self.celdas.get("nro_archivo", []), limpiar=True, formato=VALOR_NRO_ARCHIVO
             ),
             observaciones=_campo(
                 self.celdas.get("observaciones", []) + self.continuacion_observaciones

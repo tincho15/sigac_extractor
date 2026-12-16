@@ -12,6 +12,8 @@ class Settings:
     max_paginas: int
     ocr_idioma: str
     ocr_dpi: int
+    # Fotos (o paginas escaneadas) de una misma solicitud: cada una lleva unos segundos
+    max_fotos: int = 10
 
 
 def _entero(nombre: str, por_defecto: int) -> int:
@@ -27,4 +29,5 @@ def get_settings() -> Settings:
         max_paginas=_entero("EXTRACTOR_MAX_PAGINAS", 100),
         ocr_idioma=os.environ.get("EXTRACTOR_OCR_IDIOMA", "spa").strip() or "spa",
         ocr_dpi=_entero("EXTRACTOR_OCR_DPI", 300),
+        max_fotos=_entero("EXTRACTOR_MAX_FOTOS", 10),
     )

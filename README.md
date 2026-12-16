@@ -136,6 +136,49 @@ estructura de formularios reales; los PDF siguen lo descrito en el anteproyecto 
 validarlos con un PDF real. No agregar relacionados reales al repositorio: tienen nombres
 de personas.
 
+## Extracción de una solicitud de archivo o desarchivo
+
+```text
+POST /extracciones/solicitud
+Header: X-Internal-Token: <EXTRACTOR_TOKEN>
+Body: multipart/form-data, campo "archivos" con un PDF, un ODT o hasta 10 fotos JPG o PNG
+```
+
+Respuesta (`200 OK`); cada `{...}` es `{ "valor", "confianza" }`, como en transferencias:
+
+```json
+{
+  "metodo": "odt",
+  "documento": "desarchivo",
+  "juzgado": {...}, "departamento": {...}, "fecha": {...}, "observaciones": {...},
+  "expedientes": [
+    { "iue": {...}, "ficha": {...}, "nro_archivo": {...}, "juzgado": {...}, "observaciones": {...} }
+  ],
+  "advertencias": []
+}
+```
+
+- `metodo`: `odt`, `texto` (capa de texto de un PDF) u `ocr` (fotos y PDF escaneados).
+- `documento`: `reintegro`, `transferencia`, `desarchivo`, `pedido_sala` o `null`, según el
+  título.
+- `juzgado` de cada expediente: solo en el Reporte Pedido a Sala, que lo indica por fila.
+- Los errores son los mismos que en transferencias. También es `422` enviar varios archivos
+  que no son todos fotos, o más de `EXTRACTOR_MAX_FOTOS` fotos o páginas escaneadas.
+
+Cómo se lee cada formato:
+
+- **ODT** (`lector_odt.py`, `formulario.py`): párrafos y celdas, sin OCR. Admite el número y
+  el año de archivo en columnas separadas, y un IUE escrito en la columna "Nº de Ficha".
+- **Reporte Pedido a Sala** (`pedido_sala.py`): las columnas casi se tocan, así que se separan
+  por la posición exacta de sus encabezados. Si las filas no coinciden con el "Total de
+  Pedidos a Sala", se avisa.
+- **Fotos** (`lector_imagen.py`): la tabla sirve para corregir la perspectiva y la
+  inclinación, se prueban los cuatro giros y cada celda se lee por separado. Los números se
+  leen en dos tamaños: si no coinciden, se informan con confianza baja. Lo manuscrito y los
+  sellos no se leen de forma confiable.
+
+Una foto tarda unos 4 segundos en una PC de escritorio.
+
 ## Health check
 
 ```text

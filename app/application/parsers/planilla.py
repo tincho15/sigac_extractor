@@ -28,7 +28,7 @@ _COLUMNAS_SIN_NOTA = ("materia", "turno")
 
 
 @dataclass(frozen=True)
-class _Columna:
+class Columna:
     tipo: str
     titulo: str
 
@@ -75,10 +75,10 @@ def _campo(texto: str | None) -> Campo:
 
 
 def _leer_hoja(filas: list[FilaPlanilla], lectura: _Lectura) -> None:
-    columnas: list[_Columna] | None = None
+    columnas: list[Columna] | None = None
     en_pie = False
     for fila in filas:
-        if (detectadas := _detectar_columnas(fila.celdas)) is not None:
+        if (detectadas := detectar_columnas(fila.celdas)) is not None:
             columnas = detectadas
             en_pie = False
             continue
@@ -87,7 +87,7 @@ def _leer_hoja(filas: list[FilaPlanilla], lectura: _Lectura) -> None:
             lectura.resto.append(fila)
             continue
 
-        if _es_pie(fila):
+        if es_pie(fila):
             lectura.resto.append(fila)
             en_pie = True
             continue
@@ -105,11 +105,11 @@ def _leer_hoja(filas: list[FilaPlanilla], lectura: _Lectura) -> None:
             lectura.notas.append(nota)
 
 
-def _detectar_columnas(celdas: list[str]) -> list[_Columna] | None:
+def detectar_columnas(celdas: list[str]) -> list[Columna] | None:
     """Columnas de la tabla si la fila es la de encabezados; si no, None."""
     if any(_PATRON_DATO.search(celda) for celda in celdas):
         return None
-    columnas = [_Columna(tipo_de_encabezado(celda), celda) for celda in celdas]
+    columnas = [Columna(tipo_de_encabezado(celda), celda) for celda in celdas]
     tipos = [columna.tipo for columna in columnas if columna.tipo != "otra"]
     # Mismo criterio que en el PDF: un identificador y otra columna conocida
     if (
@@ -121,7 +121,7 @@ def _detectar_columnas(celdas: list[str]) -> list[_Columna] | None:
     return columnas
 
 
-def _datos_de_fila(celdas: list[str], columnas: list[_Columna]) -> dict[str, str]:
+def _datos_de_fila(celdas: list[str], columnas: list[Columna]) -> dict[str, str]:
     """Texto de cada dato del expediente (iue, ficha, nro_archivo, observaciones)."""
     datos = {}
     for columna, texto in zip(columnas, celdas):
@@ -132,12 +132,12 @@ def _datos_de_fila(celdas: list[str], columnas: list[_Columna]) -> dict[str, str
     return datos
 
 
-def _es_pie(fila: FilaPlanilla) -> bool:
+def es_pie(fila: FilaPlanilla) -> bool:
     primera = next(celda for celda in fila.celdas if celda)
     return normalizar(primera).startswith(INICIOS_NO_FILA)
 
 
-def _nota(fila: FilaPlanilla, columnas: list[_Columna]) -> str | None:
+def _nota(fila: FilaPlanilla, columnas: list[Columna]) -> str | None:
     """Texto de una fila que no es un expediente pero esta entre ellos, como
     "ARCHIVO Nº 22/1997 AL 25/1997 NO ESTAN": es informacion para quien controla."""
     partes = []
