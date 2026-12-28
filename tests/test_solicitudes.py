@@ -323,6 +323,83 @@ def test_foto_girada_e_inclinada(client, giro):
     ]
 
 
+def fotografiar(papel: Image.Image, curvar=None) -> bytes:
+    """El papel sobre una mesa. curvar(x, y): cuanto baja cada punto, en pixeles."""
+    mesa = cv2.copyMakeBorder(np.asarray(papel), 90, 90, 90, 90, cv2.BORDER_CONSTANT, value=150)
+    if curvar is not None:
+        ys, xs = np.mgrid[0 : mesa.shape[0], 0 : mesa.shape[1]].astype(np.float32)
+        mesa = cv2.remap(mesa, xs, (ys - curvar(xs, ys)).astype(np.float32), cv2.INTER_LINEAR, borderValue=150)
+    buffer = io.BytesIO()
+    Image.fromarray(mesa).convert("RGB").save(buffer, "JPEG", quality=85)
+    return buffer.getvalue()
+
+
+@requiere_ocr
+def test_foto_de_listado_sin_bordes_con_sede_por_expediente(client):
+    papel = Image.new("L", (1240, 1000), 235)
+    dibujo = ImageDraw.Draw(papel)
+    letra = ImageFont.load_default(21)
+    dibujo.text((540, 50), "Paquete Archivo", 20, letra)
+    dibujo.text((980, 110), "22/12/2026", 20, letra)
+    dibujo.text((100, 160), "Remitente:   Tribunales", 20, letra)
+    dibujo.text((640, 160), "Destinatario:   Maroñas", 20, letra)
+    for y, fila in (
+        (220, ("IUE", "Nº Arch", "Sede", "Autos")),
+        (270, ("2-30125/2023", "118/2023", "Jdo.Ldo. Civil 16 T", "PEREZ, Ana c/ GOMEZ, Luis")),
+        (305, ("", "", "", "EJECUCION DE HIPOTECA")),
+        (345, ("", "307/1992", "Jdo.Ldo. Familia 16 T", "DIAZ, Juan. Sucesion.")),
+        (385, ("317-415/2012", "1106/2015", "Jdo.Ldo. Fray Bentos 2 T", "SOSA, Eva. Sucesion.")),
+    ):
+        for x, texto in zip((100, 270, 390, 700), fila):
+            dibujo.text((x, y), texto, 20, letra)
+
+    datos = enviar(client, fotografiar(papel)).json()
+    assert (datos["documento"], datos["fecha"]["valor"]) == ("reintegro", "2026-12-22")
+    assert [valores(e) for e in datos["expedientes"]] == [
+        ("2-30125/2023", None, "118/2023", "Jdo.Ldo. Civil 16 T", None),
+        (None, None, "307/1992", "Jdo.Ldo. Familia 16 T", None),
+        ("317-415/2012", None, "1106/2015", "Jdo.Ldo. Fray Bentos 2 T", None),
+    ]
+
+
+@requiere_ocr
+def test_foto_de_oficio_curvado_con_lineas_punteadas(client):
+    papel = Image.new("L", (1240, 1500), 235)
+    dibujo = ImageDraw.Draw(papel)
+    letra = ImageFont.load_default(25)
+    dibujo.text((100, 80), "Jdo.Ldo. Civil 13 T", 20, letra)
+    dibujo.text((100, 130), "Montevideo, 16 de diciembre de 2026", 20, letra)
+    dibujo.text((430, 200), "Solicitudes de Desarchivo", 20, ImageFont.load_default(32))
+    columnas = (100, 240, 330, 540, 900, 1000)
+    y = 270
+    for fila in (
+        ("Nº archivo", "Año", "I.U.E.", "Carátula", "Fojas", "Observaciones"),
+        ("163", "2018", "2-41873/2016", "PEREZ C/ GOMEZ", "", ""),
+        ("47", "2019", "2-6184/2017", "DIAZ C/ SOSA", "", ""),
+        ("36", "2017", "2-15092/2016", "LOPEZ C/ SILVA", "", ""),
+    ):
+        for x, texto in zip(columnas, fila):
+            dibujo.text((x + 8, y + 25), texto, 20, letra)
+        for x in range(100, 1200, 12):
+            dibujo.point((x, y), 120)
+        y += 90
+    dibujo.text((100, y + 40), "Control de entrega de expedientes", 20, letra)
+    dibujo.text((100, y + 160), "16/12/26 10:15 creado por ana (Ana PEREZ).", 20, letra)
+
+    # La parte de arriba a la izquierda esta levantada
+    def curvar(x, y):
+        return 70 * np.exp(-(((x - 1420) / 900) ** 2)) * np.clip(1.4 - y / 1000, 0, 1)
+
+    datos = enviar(client, fotografiar(papel, curvar)).json()
+    assert (datos["documento"], datos["fecha"]["valor"]) == ("desarchivo", "2026-12-16")
+    assert datos["juzgado"]["valor"] == "Jdo.Ldo. Civil 13 T"
+    assert [valores(e)[:3] for e in datos["expedientes"]] == [
+        ("2-41873/2016", None, "163/2018"),
+        ("2-6184/2017", None, "47/2019"),
+        ("2-15092/2016", None, "36/2017"),
+    ]
+
+
 @requiere_ocr
 def test_varias_fotos_y_pdf_escaneado(client):
     assert len(enviar(client, generar_foto(), generar_foto(1)).json()["expedientes"]) == 6

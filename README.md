@@ -160,8 +160,9 @@ Respuesta (`200 OK`); cada `{...}` es `{ "valor", "confianza" }`, como en transf
 
 - `metodo`: `odt`, `texto` (capa de texto de un PDF) u `ocr` (fotos y PDF escaneados).
 - `documento`: `reintegro`, `transferencia`, `desarchivo`, `pedido_sala` o `null`, según el
-  título.
-- `juzgado` de cada expediente: solo en el Reporte Pedido a Sala, que lo indica por fila.
+  título. El "Paquete Archivo", con el que Sala devuelve expedientes, es un `reintegro`.
+- `juzgado` de cada expediente: solo en el Reporte Pedido a Sala y en el Paquete Archivo,
+  que lo indican por fila (columna "Sede").
 - Los errores son los mismos que en transferencias. También es `422` enviar varios archivos
   que no son todos fotos, o más de `EXTRACTOR_MAX_FOTOS` fotos o páginas escaneadas.
 
@@ -172,12 +173,18 @@ Cómo se lee cada formato:
 - **Reporte Pedido a Sala** (`pedido_sala.py`): las columnas casi se tocan, así que se separan
   por la posición exacta de sus encabezados. Si las filas no coinciden con el "Total de
   Pedidos a Sala", se avisa.
-- **Fotos** (`lector_imagen.py`): la tabla sirve para corregir la perspectiva y la
-  inclinación, se prueban los cuatro giros y cada celda se lee por separado. Los números se
-  leen en dos tamaños: si no coinciden, se informan con confianza baja. Lo manuscrito y los
-  sellos no se leen de forma confiable.
+- **Fotos**: se prueban los cuatro giros y la hoja se lee de dos maneras a la vez. Se usa la
+  que encuentra más IUE y números de archivo:
+  - Por celdas (`lector_imagen.py`): la tabla sirve para corregir la perspectiva y la
+    inclinación, y cada celda se lee por separado. Necesita que se vean sus líneas.
+  - Por posición (`lector_posicion.py`): aplana la hoja siguiendo sus renglones y ubica los
+    datos por su formato, su altura y su columna. Sirve para tablas sin bordes o con líneas
+    punteadas, y para hojas curvadas o cruzadas por un elástico.
 
-Una foto tarda unos 4 segundos en una PC de escritorio.
+  Los números se leen en varios tamaños: si no coinciden, se informan con confianza baja. Lo
+  manuscrito y los sellos no se leen de forma confiable.
+
+Una foto tarda unos 10 segundos en una PC de escritorio.
 
 ## Health check
 

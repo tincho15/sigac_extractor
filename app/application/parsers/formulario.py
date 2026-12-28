@@ -40,6 +40,10 @@ _TITULOS = (
     ("desarchivo", DESARCHIVO),
     ("desarchivos", DESARCHIVO),
     ("transferencia", TRANSFERENCIA),
+    ("archivalias", TRANSFERENCIA),
+    # "Paquete Archivo": lo que Sala devuelve al archivo. Es el unico con destinatario
+    ("paquete", REINTEGRO),
+    ("destinatario", REINTEGRO),
 )
 _ETIQUETAS = {
     "juzgado": (*ETIQUETAS["juzgado"], "juzgado solicitante", "sede solicitante"),
@@ -47,9 +51,11 @@ _ETIQUETAS = {
     "fecha": (*ETIQUETAS["fecha_entrega"], "fecha de solicitud", *ETIQUETAS["fecha"]),
 }
 _NUMERO_OFICIO = re.compile(r"\bU?OFJ\s*-\s*\d+\s*-\s*\d+\s*/\s*\d{4}", re.IGNORECASE)
+_FECHA_SOLA = re.compile(r"\d{1,2}/\d{1,2}/\d{4}")
 _INICIOS_JUZGADO = ("juzgado", "jdo", "juz ", "tribunal", "trib")
 # Restos de las lineas de la tabla
 _BORDES = BORDES_SUELTOS + "¡!¿?[](){}"
+_BORDE_INICIAL = re.compile(r"^[\W_]+")
 _FORMATOS = {"iue": VALOR_IUE, "nro_archivo": VALOR_NRO_ARCHIVO}
 
 
@@ -152,8 +158,11 @@ def _leer_expediente(fila: FilaPlanilla, columnas: list[Columna]) -> ExpedienteS
             continue
         tipo = columna.tipo
         if tipo == "otra":
-            if normalizar(columna.titulo) == "ano":
+            titulo = normalizar(columna.titulo)
+            if titulo == "ano":
                 anio = campo
+            elif titulo == "sede":
+                datos["juzgado"] = campo
             continue
         # En algunos formularios el IUE se escribe en la columna "Nº de Ficha"
         if tipo == "iue_ficha" or (tipo == "ficha" and not hay_columna_iue):
@@ -220,7 +229,8 @@ def _buscar_etiquetas(filas: list[FilaPlanilla]) -> dict[str, Campo]:
         indices = [indice for indice, celda in enumerate(fila.celdas) if celda]
         for posicion, indice in enumerate(indices):
             etiqueta, dos_puntos, valor = fila.celdas[indice].partition(":")
-            if not dos_puntos:
+            # El OCR puede no ver los dos puntos, si el valor esta en la celda siguiente
+            if not dos_puntos and (fila.confianzas is None or posicion + 1 == len(indices)):
                 continue
             clave = next((c for c, e in _ETIQUETAS.items() if normalizar(etiqueta) in e), None)
             if clave is None or clave in encontrados:
@@ -228,6 +238,8 @@ def _buscar_etiquetas(filas: list[FilaPlanilla]) -> dict[str, Campo]:
             campo = Campo(valor.strip(), _celda(fila, indice).confianza)
             if not campo.valor and posicion + 1 < len(indices):
                 campo = _celda(fila, indices[posicion + 1])
+            if clave == "juzgado" and campo.valor and fila.confianzas is not None:
+                campo = Campo(_BORDE_INICIAL.sub("", campo.valor), campo.confianza)
             if clave == "fecha":
                 # Se completa a mano: lo que no se entiende no es una fecha
                 campo = Campo(fecha_iso(campo.valor or ""), campo.confianza)
@@ -242,7 +254,9 @@ def _juzgado_sin_etiqueta(filas: list[FilaPlanilla]) -> Campo:
     despues_del_numero = False
     for fila in filas:
         campo = _celda(fila, 0)
-        if campo.valor and normalizar(campo.valor).startswith(_INICIOS_JUZGADO) and ":" not in campo.valor:
+        texto = normalizar(campo.valor or "")
+        # "Tribunales" es el edificio
+        if texto.startswith(_INICIOS_JUZGADO) and texto != "tribunales" and ":" not in campo.valor:
             factor = 1.0 if despues_del_numero else FACTOR_DATO_INFERIDO
             return Campo(campo.valor, round(campo.confianza * factor, 2))
         despues_del_numero = bool(_NUMERO_OFICIO.search(campo.valor or ""))
@@ -250,11 +264,16 @@ def _juzgado_sin_etiqueta(filas: list[FilaPlanilla]) -> Campo:
 
 
 def _fecha_del_oficio(filas: list[FilaPlanilla]) -> Campo:
-    """Fecha en letras del encabezado: "Montevideo, 9 de abril de 2025"."""
+    """Fecha del encabezado, en general en letras: "Montevideo, 9 de abril de 2025"."""
     for fila in filas:
         campo = _celda(fila, 0)
         if campo.valor and " de " in campo.valor and (fecha := fecha_iso(campo.valor)):
             return Campo(fecha, campo.confianza)
+    # "Paquete Archivo" la trae sola, en numeros
+    for fila in filas:
+        for indice, texto in enumerate(fila.celdas):
+            if _FECHA_SOLA.fullmatch(texto) and (fecha := fecha_iso(texto)):
+                return Campo(fecha, _celda(fila, indice).confianza)
     return Campo.vacio()
 
 
