@@ -23,6 +23,7 @@ from app.application.parsers.relacionado import agrupar_celdas, agrupar_lineas
 from app.domain.errors import ImagenNoProcesableError, OcrNoDisponibleError
 from app.domain.palabra import Palabra
 from app.domain.planilla import FilaPlanilla
+from app.infrastructure.lector_posicion import datos_leidos, leer_por_posicion
 from app.infrastructure.ocr import ocr_disponible
 
 logger = logging.getLogger(__name__)
@@ -92,7 +93,32 @@ def leer_hoja(imagen: Image.Image, *, idioma: str) -> list[FilaPlanilla]:
 
 
 def _leer(gris: np.ndarray, idioma: str) -> list[FilaPlanilla]:
-    gris = _orientar(_enderezar(gris), idioma)
+    """Lee la hoja de dos maneras a la vez y se queda con la que encuentra mas datos."""
+    enderezada, original = _enderezar(gris), _escalar(gris)
+    # Si las lineas no se ven bien, enderezar puede deformar la hoja: el giro se busca antes
+    giro = _giro(original, idioma)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        celdas = pool.submit(_leer_por_celdas, np.rot90(enderezada, giro).copy(), idioma)
+        posicion = pool.submit(
+            lambda: leer_por_posicion(
+                _normalizar_fondo(np.rot90(original, giro).copy()),
+                lambda recorte, config: _ocr(recorte, idioma, config),
+                os.cpu_count() or 1,
+            )
+        )
+        por_celdas, por_posicion = celdas.result(), posicion.result()
+    # Ante la misma cantidad de datos se prefiere la lectura por celdas, que separa mejor
+    # el texto de varios renglones
+    mejor = max(por_celdas, por_posicion, key=datos_leidos)
+    return [
+        FilaPlanilla(numero, celdas, confianzas)
+        for numero, (celdas, confianzas) in enumerate(mejor, start=1)
+        if any(celdas)
+    ]
+
+
+def _leer_por_celdas(gris: np.ndarray, idioma: str) -> list[tuple[list[str], list[float]]]:
+    """gris: la hoja enderezada y derecha."""
     tabla, huecos = _celdas_de_la_tabla(gris)
     limpia = _normalizar_fondo(gris)
     cuadro, huecos_cuadro = [], huecos
@@ -117,12 +143,7 @@ def _leer(gris: np.ndarray, idioma: str) -> list[FilaPlanilla]:
             celdas = [celda.result() for celda in fila]
             filas.append(([texto for texto, _ in celdas], [confianza for _, confianza in celdas]))
         filas.extend(despues.result())
-
-    return [
-        FilaPlanilla(numero, celdas, confianzas)
-        for numero, (celdas, confianzas) in enumerate(filas, start=1)
-        if any(celdas)
-    ]
+    return filas
 
 
 # ---------------------------------------------------------------------------
@@ -208,14 +229,14 @@ def _enderezar(gris: np.ndarray) -> np.ndarray:
     )
 
 
-def _orientar(gris: np.ndarray, idioma: str) -> np.ndarray:
-    """Gira la hoja de a 90 grados hasta que el texto quede derecho."""
+def _giro(gris: np.ndarray, idioma: str) -> int:
+    """Cuantos giros de 90 grados (para np.rot90) dejan derecho el texto."""
     chica = cv2.resize(_normalizar_fondo(gris), None, fx=0.6, fy=0.6, interpolation=cv2.INTER_AREA)
     with ThreadPoolExecutor(max_workers=4) as pool:
         puntajes = list(
             pool.map(lambda giro: _legibilidad(np.rot90(chica, giro).copy(), idioma), range(4))
         )
-    return np.rot90(gris, int(np.argmax(puntajes))).copy()
+    return int(np.argmax(puntajes))
 
 
 def _legibilidad(gris: np.ndarray, idioma: str) -> float:
